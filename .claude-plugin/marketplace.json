@@ -30,6 +30,12 @@
       "source": "./plugins/inbox-triage",
       "description": "Report the harvested inbox at session start and sort it with the user.",
       "version": "0.1.0"
+    },
+    {
+      "name": "lab-kit",
+      "source": "./plugins/lab-kit",
+      "description": "Research-ledger toolkit: puts the project's ledger state (needs you, in progress, queue) into every turn.",
+      "version": "0.1.0"
     }
   ]
 }

@@ -1,0 +1,13 @@
+{
+  "name": "lab-kit",
+  "version": "0.1.0",
+  "description": "Research-ledger toolkit for agent-run projects. First piece: a SessionStart/UserPromptSubmit hook that puts the short ledger state (now, needs you, in progress, queue top) into every turn, so the agent reports from files, not memory.",
+  "author": {
+    "name": "cccr"
+  },
+  "keywords": [
+    "ledger",
+    "state",
+    "hooks"
+  ]
+}

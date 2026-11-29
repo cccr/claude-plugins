@@ -9,6 +9,7 @@ under `plugins/` and shares no code with the others.
 | [behind-the-scenes](plugins/behind-the-scenes/) | Turns a project's Claude Code session transcripts into a `behind_the_scenes/` folder: one raw transcript and one narrative summary per session, plus a README index. Re-running it only adds new sessions. |
 | [harvest](plugins/harvest/) | At the end of each session (and before a compaction), a headless Claude reads the new part of the transcript and appends lessons, decisions and results to a private inbox. |
 | [inbox-triage](plugins/inbox-triage/) | Says at session start how many harvested entries are waiting, and its `triage` skill sorts them into the project's docs, with you deciding each one. |
+| [lab-kit](plugins/lab-kit/) | Toolkit for projects run by a Lead agent over a file-based research ledger. First piece: a hook that puts the ledger state (needs you, in progress, queue) into every turn, so the agent reports from the files, not from memory. |
 
 `harvest` and `inbox-triage` share one per-project file, `.claude/harvest.json`. A project
 without it is left alone, so both plugins can stay enabled at user level everywhere.
@@ -25,6 +26,7 @@ Then install what you want:
     /plugin install behind-the-scenes@cccr
     /plugin install harvest@cccr
     /plugin install inbox-triage@cccr
+    /plugin install lab-kit@cccr
 
 Restart the session afterwards so hooks and skills load. To pick up a new version:
 `/plugin marketplace update cccr`.
