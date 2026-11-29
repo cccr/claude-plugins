@@ -24,9 +24,10 @@ class StateHookTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def fake_bin(self, body):
-        os.makedirs(os.path.join(self.root, ".cache"), exist_ok=True)
-        path = os.path.join(self.root, ".cache", "labtest")
+    def fake_bin(self, body, name="labkit", where=None):
+        where = where or os.path.join(self.root, ".cache")
+        os.makedirs(where, exist_ok=True)
+        path = os.path.join(where, name)
         with open(path, "w") as f:
             f.write("#!/usr/bin/env bash\n" + body + "\n")
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
@@ -53,11 +54,48 @@ class StateHookTest(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "ledger", "cards"))
         self.fake_bin("echo ok")
         time.sleep(1.1)
-        os.makedirs(os.path.join(self.root, "labtest"))
-        open(os.path.join(self.root, "labtest", "main.go"), "w").close()
+        os.makedirs(os.path.join(self.root, "labkit"))
+        open(os.path.join(self.root, "labkit", "main.go"), "w").close()
+        with open(os.path.join(self.root, ".cache", "labkit.src"), "w") as f:
+            f.write("labtest\nlabkit\n")   # the first dir does not exist: skipped
         rc, out = run(self.root)
         self.assertEqual(rc, 0)
-        self.assertIn("older than its sources", out)
+        self.assertIn("older than its sources in " + os.path.join(self.root, "labkit"), out)
+
+    def test_no_src_file_means_no_stale_check(self):
+        os.makedirs(os.path.join(self.root, "ledger", "cards"))
+        self.fake_bin("echo ok")
+        time.sleep(1.1)
+        os.makedirs(os.path.join(self.root, "labkit"))
+        open(os.path.join(self.root, "labkit", "main.go"), "w").close()
+        self.assertEqual(run(self.root), (0, "ok\n"))
+
+    def test_old_labtest_name_is_not_used(self):
+        os.makedirs(os.path.join(self.root, "ledger", "cards"))
+        self.fake_bin("echo old", name="labtest")
+        rc, out = run(self.root, env={"PATH": "/usr/bin:/bin"})
+        self.assertIn("unavailable", out)
+
+    def test_path_fallback(self):
+        os.makedirs(os.path.join(self.root, "ledger", "cards"))
+        pathdir = os.path.join(self.root, "pathbin")
+        self.fake_bin("echo from-path", where=pathdir)
+        rc, out = run(self.root, env={"PATH": pathdir + ":/usr/bin:/bin"})
+        self.assertEqual((rc, out.strip()), (0, "from-path"))
+
+    def test_project_binary_beats_path(self):
+        os.makedirs(os.path.join(self.root, "ledger", "cards"))
+        pathdir = os.path.join(self.root, "pathbin")
+        self.fake_bin("echo from-path", where=pathdir)
+        self.fake_bin("echo from-project")
+        rc, out = run(self.root, env={"PATH": pathdir + ":/usr/bin:/bin"})
+        self.assertEqual(out.strip(), "from-project")
+
+    def test_override_beats_project_binary(self):
+        os.makedirs(os.path.join(self.root, "ledger", "cards"))
+        self.fake_bin("echo from-project")
+        other = self.fake_bin("echo from-override", name="other", where=os.path.join(self.root, "x"))
+        self.assertEqual(run(self.root, env={"LAB_KIT_BIN": other})[1].strip(), "from-override")
 
     def test_failing_binary_exits_zero(self):
         os.makedirs(os.path.join(self.root, "ledger", "cards"))

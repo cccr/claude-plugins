@@ -34,8 +34,8 @@
     {
       "name": "lab-kit",
       "source": "./plugins/lab-kit",
-      "description": "Research-ledger toolkit: puts the project's ledger state (needs you, in progress, queue) into every turn.",
-      "version": "0.1.0"
+      "description": "Research-ledger toolkit: ledger state in every turn, and six role agents with generic briefs.",
+      "version": "0.2.0"
     }
   ]
 }
