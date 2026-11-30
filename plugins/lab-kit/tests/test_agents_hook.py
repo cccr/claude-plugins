@@ -58,6 +58,25 @@ class AgentsHookTest(unittest.TestCase):
         self.assertNotIn("abcdefghij", r[1]["prompt"])
         self.assertEqual((r[3]["model"], r[3]["tokens"], r[3]["report"]), ("m1", 15, "done E-0055"))
 
+    def test_masking(self):
+        key = "-----BEGIN RSA PRIVATE KEY-----\nMIIABC\n-----END RSA PRIVATE KEY-----"
+        secrets = ["abcdef123456TOKEN", "ghp_" + "a" * 30, "sk-" + "b" * 24, "AKIA" + "C" * 16, "MIIABC", "hunter2pw"]
+        self.fire({"hook_event_name": "Stop", "session_id": "s", "last_assistant_message":
+                   "curl -H 'Authorization: Bearer abcdef123456TOKEN' %s %s %s\n%s https://u:hunter2pw@h/x" % tuple(secrets[1:4] + [key])})
+        with open(self.log) as f:
+            body = f.read()
+        for x in secrets:
+            self.assertNotIn(x, body)
+
+    def test_summaries(self):
+        self.fire({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash",
+                   "tool_input": {"command": "TOKEN=abc123456 FOO=1 /usr/bin/curl x"}})
+        self.fire({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "WebFetch",
+                   "tool_input": {"url": "https://user:pw@example.com/p"}})
+        r = self.rows()
+        self.assertEqual((r[0]["summary"], r[1]["summary"]), ("curl", "example.com"))
+        self.assertEqual(os.stat(self.log).st_mode & 0o777, 0o600)
+
     def test_wake_signal_and_prompt(self):
         self.fire({"hook_event_name": "UserPromptSubmit", "session_id": "s",
                    "prompt": "<task-notification><summary>E-0052 done</summary></task-notification>"})

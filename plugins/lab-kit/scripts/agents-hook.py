@@ -21,11 +21,20 @@ import time
 
 CAP = 20000
 SECRET = re.compile(
-    r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|authorization|bearer)\S{0,3}\s*[=:]?\s*)[^\s\"',;]{6,}")
+    r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|authorization)\S{0,3}\s*[=:]?\s*(?:bearer\s+|basic\s+)?)[^\s\"',;]{6,}")
+BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}")
+SHAPES = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})")
+PRIVKEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
+URLCRED = re.compile(r"(\w+://)[^/\s@]+@")
 CARD = re.compile(r"\bE-\d{4}\b")
 
 
 def mask(s):
+    s = PRIVKEY.sub("[private key]", s)
+    s = URLCRED.sub(r"\1***@", s)
+    s = SHAPES.sub("***", s)
+    s = BEARER.sub(lambda m: m.group(1) + " ***", s)
     return SECRET.sub(lambda m: m.group(1) + "***", s)
 
 
@@ -42,13 +51,13 @@ def summary(tool, ti):
     if ti.get("file_path") or ti.get("notebook_path"):
         return clip(ti.get("file_path") or ti.get("notebook_path"), 200)
     if tool == "Bash":
-        parts = str(ti.get("command", "")).split()
-        return clip(parts[0], 60) if parts else ""
+        parts = [w for w in str(ti.get("command", "")).split() if not re.match(r"^[A-Za-z_]\w*=", w)]
+        return clip(os.path.basename(parts[0]), 60) if parts else ""
     if tool in ("Grep", "Glob"):
         return clip(ti.get("pattern", ""), 100)
     if tool == "WebFetch":
         m = re.match(r"\w+://([^/\s]+)", str(ti.get("url", "")))
-        return m.group(1) if m else ""
+        return m.group(1).rsplit("@", 1)[-1] if m else ""
     if tool == "WebSearch":
         return clip(ti.get("query", ""), 100)
     return ""
@@ -149,7 +158,9 @@ def append(root, rows):
     except OSError:
         pass
     now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    with open(path, "a", encoding="utf-8") as f:
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(dict(t=now, **r), ensure_ascii=False) + "\n")
 
