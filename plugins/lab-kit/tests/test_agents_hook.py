@@ -68,6 +68,16 @@ class AgentsHookTest(unittest.TestCase):
         for x in secrets:
             self.assertNotIn(x, body)
 
+    def test_masking_quoted_url_cli(self):
+        text = ('{"password": "hunter2secret"} api_key = "abc def ghijk" https://user:pa/ss9word@host/x '
+                'curl -u bob:s3cretpw x; mysql -pSTUCKPW db; mysql -p SEPPW db')
+        self.fire({"hook_event_name": "Stop", "session_id": "s", "last_assistant_message": text})
+        with open(self.log) as f:
+            body = f.read()
+        for x in ["hunter2secret", "abc def", "ghijk", "pa/ss9word", "s3cretpw", "STUCKPW", "SEPPW"]:
+            self.assertNotIn(x, body)
+        self.assertIn("host/x", body)
+
     def test_summaries(self):
         self.fire({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash",
                    "tool_input": {"command": "TOKEN=abc123456 FOO=1 /usr/bin/curl x"}})
