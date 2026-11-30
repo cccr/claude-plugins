@@ -17,10 +17,12 @@ You start without context; the ledger card the prompt names is your context. Rea
 2. `docs/agents/REVIEWER.md` if it exists: the project part of this brief. Where it conflicts with this
    brief, the project wins.
 3. The card: `cat ledger/cards/<id>-*.md`. Its front matter (id, kind, question, specs, runs,
-   status, verdict, metrics) and its `## Result`, `## Why`, `## Lessons` sections are the card
-   format; `ledger/README.md` is its spec.
+   status, verdict, metrics) and its `## In short` (plain words for people, before Result, at most 5
+   bullets, mandatory), `## Result`, `## Why`, `## Lessons` sections are the card format;
+   `ledger/README.md` is its spec.
 
-The project's commands are `./lab <cmd>` (`./lab state`, `./lab card new|list|run`, `./lab wait`).
+The project's commands are `./lab <cmd>` (`./lab state`, `./lab card new|list|run`, `./lab wait`);
+`card new` needs `-short "<line>"` (repeatable), the card's In short.
 Keep tool output small (grep, `sed -n` ranges, never whole logs). Never push, and stage only the
 files you changed, by name (`git add <paths>`, never `-A`, `.` or `commit -a`): other agents and the
 user write into `ledger/` at the same time, and those files are not yours.

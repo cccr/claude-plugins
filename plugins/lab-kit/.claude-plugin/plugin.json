@@ -1,6 +1,6 @@
 {
   "name": "lab-kit",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Research-ledger toolkit for agent-run projects. A SessionStart/UserPromptSubmit hook that puts the short ledger state into every turn, and six role agents (lab-kit:analyst, coder, reviewer, spec-writer, librarian, designer) with generic briefs; the project part lives in docs/agents/<ROLE>.md.",
   "author": {
     "name": "cccr"
