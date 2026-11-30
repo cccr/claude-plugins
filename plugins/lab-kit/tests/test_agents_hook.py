@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import subprocess
@@ -5,6 +6,9 @@ import tempfile
 import unittest
 
 HOOK = os.path.join(os.path.dirname(__file__), "..", "scripts", "agents-hook.py")
+_spec = importlib.util.spec_from_file_location("agents_hook", HOOK)
+agents_hook = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(agents_hook)
 
 
 class AgentsHookTest(unittest.TestCase):
@@ -58,25 +62,37 @@ class AgentsHookTest(unittest.TestCase):
         self.assertNotIn("abcdefghij", r[1]["prompt"])
         self.assertEqual((r[3]["model"], r[3]["tokens"], r[3]["report"]), ("m1", 15, "done E-0055"))
 
-    def test_masking(self):
-        key = "-----BEGIN RSA PRIVATE KEY-----\nMIIABC\n-----END RSA PRIVATE KEY-----"
-        secrets = ["abcdef123456TOKEN", "ghp_" + "a" * 30, "sk-" + "b" * 24, "AKIA" + "C" * 16, "MIIABC", "hunter2pw"]
-        self.fire({"hook_event_name": "Stop", "session_id": "s", "last_assistant_message":
-                   "curl -H 'Authorization: Bearer abcdef123456TOKEN' %s %s %s\n%s https://u:hunter2pw@h/x" % tuple(secrets[1:4] + [key])})
-        with open(self.log) as f:
-            body = f.read()
-        for x in secrets:
-            self.assertNotIn(x, body)
-
-    def test_masking_quoted_url_cli(self):
-        text = ('{"password": "hunter2secret"} api_key = "abc def ghijk" https://user:pa/ss9word@host/x '
-                'curl -u bob:s3cretpw x; mysql -pSTUCKPW db; mysql -p SEPPW db')
-        self.fire({"hook_event_name": "Stop", "session_id": "s", "last_assistant_message": text})
-        with open(self.log) as f:
-            body = f.read()
-        for x in ["hunter2secret", "abc def", "ghijk", "pa/ss9word", "s3cretpw", "STUCKPW", "SEPPW"]:
-            self.assertNotIn(x, body)
-        self.assertIn("host/x", body)
+    def test_mask_table(self):
+        # (input, must not survive, must survive): a new gap is one line here
+        pk = "-----BEGIN RSA PRIVATE KEY-----\nMIIABC\n-----END RSA PRIVATE KEY-----"
+        table = [
+            ("Authorization: Bearer abcdef123456TOKEN", "abcdef123456TOKEN", "Authorization"),
+            ("token ghp_" + "a" * 30, "a" * 30, ""),
+            ("key sk-" + "b" * 24, "b" * 24, ""),
+            ("id AKIA" + "C" * 16, "C" * 16, ""),
+            (pk, "MIIABC", ""),
+            ('{"password": "hunter2secret"}', "hunter2secret", "password"),
+            ('api_key = "abc def ghijk"', "ghijk", "api_key"),
+            ("https://u:hunter2pw@h/x", "hunter2pw", "h/x"),
+            ("https://user:pa/ss9word@host/x", "ss9word", "host/x"),
+            ("mysql://root:pa@ss@h/db", "ss@h", "h/db"),
+            ("curl -u bob:s3cretpw x", "s3cretpw", "curl"),
+            ("curl --user bob:s3cretpw x", "s3cretpw", ""),
+            ("x --password hunter2pw", "hunter2pw", ""),
+            ("mysql -pSTUCKPW db", "STUCKPW", "db"),
+            ("mysql -u r -p SEPPW db", "SEPPW", "db"),
+            ("aws_secret_access_key = wJalrXUtnFEMIK7MDENG", "wJalrXUtnFEMIK7MDENG", "aws_secret_access_key"),
+            ("AWS_SECRET_ACCESS_KEY = wJalrXUtnFEMIK7MDENG", "wJalrXUtnFEMIK7MDENG", ""),
+            ("secret_access_key = wJalrXUtnFEMIK7MDENG", "wJalrXUtnFEMIK7MDENG", ""),
+            ("secret_key: abcdefgh1234", "abcdefgh1234", ""),
+            ("client_credentials: abcdefgh1234", "abcdefgh1234", ""),
+            ("mkdir -p /a/b && cp -p x y; ls -p; ssh -p 22 h; find . -print", "", "mkdir -p /a/b && cp -p x y; ls -p; ssh -p 22 h; find . -print"),
+        ]
+        for text, gone, kept in table:
+            out = agents_hook.mask(text)
+            if gone:
+                self.assertNotIn(gone, out, text)
+            self.assertIn(kept, out, text)
 
     def test_summaries(self):
         self.fire({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash",

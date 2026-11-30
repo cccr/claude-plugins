@@ -21,14 +21,17 @@ import time
 
 CAP = 20000
 SECRET = re.compile(
-    r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|authorization)[\"']?\s*[=:]?\s*(?:bearer\s+|basic\s+)?)"
-    r"(?:\"[^\"]{3,}\"|'[^']{3,}'|[^\s\"',;]{6,})")
-CLIARG = re.compile(r"(?<!\S)(-u|--user|-p|--password)(\s+|(?=[^\s-]))(?!\*\*\*)\S+")
+    r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|authorization|private[_-]?key|credentials?)[\w-]*[\"']?\s*[=:]?\s*"
+    r"(?:bearer\s+|basic\s+)?)(?:\"[^\"]{3,}\"|'[^']{3,}'|[^\s\"',;]{6,})")
+# curl -u user:pw, --user, --password x, and the attached -pSECRET (not -print, -perm, ...)
+CLIARG = re.compile(r"(?<!\S)(-u|--user|--password)(\s+)(?!\*\*\*)\S+|(?<!\S)(-p)(?!rint|erm|ath|rune|\*\*\*)(?=[^\s;&|-])[^\s;&|]+")
+# -p <word> is a password only for the database clients (mkdir -p, cp -p, ls -p, ssh -p stay readable)
+DBPASS = re.compile(r"(\b(?:mysql\w*|psql|mariadb\w*)\b[^;|&\n]*?\s-p\s+)(?!\*\*\*)\S+")
 BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}")
 SHAPES = re.compile(
     r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})")
 PRIVKEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
-URLCRED = re.compile(r"(\w+://)[^\s@]+@")
+URLCRED = re.compile(r"(\w+://)\S*@")  # greedy to the last @ of the word: over-masks, never leaks
 CARD = re.compile(r"\bE-\d{4}\b")
 
 
@@ -37,7 +40,8 @@ def mask(s):
     s = URLCRED.sub(r"\1***@", s)
     s = SHAPES.sub("***", s)
     s = BEARER.sub(lambda m: m.group(1) + " ***", s)
-    s = CLIARG.sub(lambda m: m.group(1) + (m.group(2) or "") + "***", s)
+    s = CLIARG.sub(lambda m: (m.group(1) + m.group(2) if m.group(1) else m.group(3)) + "***", s)
+    s = DBPASS.sub(r"\1***", s)
     return SECRET.sub(lambda m: m.group(1) + "***", s)
 
 
