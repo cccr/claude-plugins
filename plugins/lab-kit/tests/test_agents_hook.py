@@ -86,6 +86,13 @@ class AgentsHookTest(unittest.TestCase):
             ("secret_access_key = wJalrXUtnFEMIK7MDENG", "wJalrXUtnFEMIK7MDENG", ""),
             ("secret_key: abcdefgh1234", "abcdefgh1234", ""),
             ("client_credentials: abcdefgh1234", "abcdefgh1234", ""),
+            ("sshpass -p SSHPW ssh h", "SSHPW", "ssh h"),
+            ("sshpass -pSSHPW ssh h", "SSHPW", "ssh h"),
+            ("redis-cli -h r -a REDISPW ping", "REDISPW", "ping"),
+            ("redis-cli -p 6379 ping", "", "redis-cli -p 6379 ping"),
+            ("db pwd=PWDVAL1", "PWDVAL1", "pwd"),
+            ('{"tok": "TOKVAL"}', "TOKVAL", "tok"),
+            ("tok=TOKVAL12", "TOKVAL12", ""),
             ("mkdir -p /a/b && cp -p x y; ls -p; ssh -p 22 h; find . -print", "", "mkdir -p /a/b && cp -p x y; ls -p; ssh -p 22 h; find . -print"),
         ]
         for text, gone, kept in table:
@@ -93,6 +100,32 @@ class AgentsHookTest(unittest.TestCase):
             if gone:
                 self.assertNotIn(gone, out, text)
             self.assertIn(kept, out, text)
+
+    def test_transcript_report_and_tokens(self):
+        # one API message is logged once per content block: count it once; the reviewer of E-0050 ended
+        # on a SubagentHandback call, so the hook's last_assistant_message was empty
+        tp = os.path.join(self.root, "sub.jsonl")
+        u = {"input_tokens": 2, "output_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 5000}
+        rows = [{"type": "user", "message": {"content": "Card E-0050"}},
+                {"type": "assistant", "message": {"id": "m1", "model": "m", "usage": u,
+                 "content": [{"type": "text", "text": "Let me look."}]}},
+                {"type": "assistant", "message": {"id": "m1", "model": "m", "usage": u,
+                 "content": [{"type": "tool_use", "name": "Bash", "input": {}}]}},
+                {"type": "assistant", "message": {"id": "m2", "model": "m", "usage": u,
+                 "content": [{"type": "tool_use", "name": "SubagentHandback",
+                              "input": {"message": "approve: token=abcdefghij all good"}}]}}]
+        with open(tp, "w") as f:
+            f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        self.fire({"hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "a1", "agent_type": "t",
+                   "agent_transcript_path": tp, "last_assistant_message": ""})
+        r = self.rows()[0]
+        self.assertEqual(r["tokens"], 2 * 112)
+        self.assertEqual(r["report"], "approve: token=*** all good")
+
+    def test_bash_summary_skips_scene_setting(self):
+        for cmd, want in [("cd ~/drone-lab && go test ./...", "go"), ("export A=1; FOO=2 ./lab state", "lab"),
+                          ("cd /x", ""), ("a=1 b=2 /usr/bin/curl x | jq", "curl"), ("cd /x\nmake test", "make")]:
+            self.assertEqual(agents_hook.summary("Bash", {"command": cmd}), want, cmd)
 
     def test_summaries(self):
         self.fire({"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash",

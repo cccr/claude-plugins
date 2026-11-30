@@ -4,7 +4,7 @@
 Events (Claude Code hooks): SessionStart, UserPromptSubmit and Stop (the Lead's turns and what
 woke it), PreToolUse (every tool call, with agent_id when a subagent made it; the Agent tool call
 also logs a "spawn" row with the prompt), SubagentStart and SubagentStop (agent id, type, the
-transcript for model and tokens, last_assistant_message for the report).
+transcript for model, tokens and the report; last_assistant_message when the transcript has none).
 
 Never blocks: always exit 0, prints nothing. Never logs file contents or command bodies: a tool
 call is summarised by its description, a path, a pattern or a host (see summary()). Prompts and
@@ -21,12 +21,14 @@ import time
 
 CAP = 20000
 SECRET = re.compile(
-    r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|authorization|private[_-]?key|credentials?)[\w-]*[\"']?\s*[=:]?\s*"
+    r"(?i)((?:api[_-]?key|tok(?:en)?|secret|passw(?:or)?d|pwd|authorization|private[_-]?key|credentials?)[\w-]*[\"']?\s*[=:]?\s*"
     r"(?:bearer\s+|basic\s+)?)(?:\"[^\"]{3,}\"|'[^']{3,}'|[^\s\"',;]{6,})")
 # curl -u user:pw, --user, --password x, and the attached -pSECRET (not -print, -perm, ...)
 CLIARG = re.compile(r"(?<!\S)(-u|--user|--password)(\s+)(?!\*\*\*)\S+|(?<!\S)(-p)(?!rint|erm|ath|rune|\*\*\*)(?=[^\s;&|-])[^\s;&|]+")
-# -p <word> is a password only for the database clients (mkdir -p, cp -p, ls -p, ssh -p stay readable)
-DBPASS = re.compile(r"(\b(?:mysql\w*|psql|mariadb\w*)\b[^;|&\n]*?\s-p\s+)(?!\*\*\*)\S+")
+# -p <word> is a password only for the database clients and sshpass (mkdir -p, cp -p, ls -p, ssh -p
+# stay readable); redis-cli takes it as -a
+DBPASS = re.compile(r"(\b(?:mysql\w*|psql|mariadb\w*|sshpass)\b[^;|&\n]*?\s-p\s+)(?!\*\*\*)\S+"
+                    r"|(\bredis-cli\b[^;|&\n]*?\s-a\s+)(?!\*\*\*)\S+")
 BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}")
 SHAPES = re.compile(
     r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})")
@@ -41,13 +43,29 @@ def mask(s):
     s = SHAPES.sub("***", s)
     s = BEARER.sub(lambda m: m.group(1) + " ***", s)
     s = CLIARG.sub(lambda m: (m.group(1) + m.group(2) if m.group(1) else m.group(3)) + "***", s)
-    s = DBPASS.sub(r"\1***", s)
+    s = DBPASS.sub(lambda m: (m.group(1) or m.group(2)) + "***", s)
     return SECRET.sub(lambda m: m.group(1) + "***", s)
 
 
 def clip(s, n=CAP):
     s = mask(str(s or ""))
     return s if len(s) <= n else s[:n] + "...[cut]"
+
+
+SETUP = {"cd", "export", "set", "unset", "source", ".", "pushd", "popd", "true", ":"}  # skip the whole segment
+WRAP = {"sudo", "env", "exec", "time", "nohup"}  # skip the word only
+
+
+def program(cmd):
+    """The first real program of a shell command: not cd/export/VAR=x, which only set the scene."""
+    for seg in re.split(r"&&|\|\||[;|\n]", cmd):
+        for w in seg.split():
+            if re.match(r"^[A-Za-z_]\w*=", w) or w in WRAP:
+                continue
+            if w in SETUP:
+                break
+            return os.path.basename(w)
+    return ""
 
 
 def summary(tool, ti):
@@ -58,8 +76,7 @@ def summary(tool, ti):
     if ti.get("file_path") or ti.get("notebook_path"):
         return clip(ti.get("file_path") or ti.get("notebook_path"), 200)
     if tool == "Bash":
-        parts = [w for w in str(ti.get("command", "")).split() if not re.match(r"^[A-Za-z_]\w*=", w)]
-        return clip(os.path.basename(parts[0]), 60) if parts else ""
+        return clip(program(str(ti.get("command", ""))), 60)
     if tool in ("Grep", "Glob"):
         return clip(ti.get("pattern", ""), 100)
     if tool == "WebFetch":
@@ -90,8 +107,14 @@ def text_of(content):
 
 
 def transcript(path):
-    """(first user prompt, model, tokens) of a subagent transcript; fields only, no tool output."""
-    prompt, model, tokens = "", "", 0
+    """(first user prompt, model, tokens, report) of a subagent transcript; fields only, no tool output.
+
+    One API message is written once per content block, all with the same id and usage: count it once.
+    Tokens are input + output + cache creation (what the agent consumed; cache reads re-count the same
+    context every turn). The report is the text of the last assistant message, or the message of a final hand-back
+    tool call (SubagentHandback), which is where an agent that ends on a tool call leaves it."""
+    prompt, model, tokens, report = "", "", 0, ""
+    seen, last_id = set(), None
     try:
         with open(os.path.expanduser(path), encoding="utf-8") as f:
             for line in f:
@@ -104,11 +127,27 @@ def transcript(path):
                     prompt = text_of(m.get("content"))
                 elif o.get("type") == "assistant":
                     model = model or m.get("model", "")
-                    u = m.get("usage") or {}
-                    tokens += int(u.get("input_tokens") or 0) + int(u.get("output_tokens") or 0)
+                    mid = m.get("id")
+                    if not mid or mid != last_id:
+                        last_id, report = mid, ""  # a new message: only the last one is the report
+                    if not mid or mid not in seen:
+                        seen.add(mid)
+                        u = m.get("usage") or {}
+                        tokens += sum(int(u.get(k) or 0) for k in
+                                      ("input_tokens", "output_tokens", "cache_creation_input_tokens"))
+                    c = m.get("content")
+                    for blk in c if isinstance(c, list) else []:
+                        if not isinstance(blk, dict):
+                            continue
+                        if blk.get("type") == "text" and blk.get("text", "").strip():
+                            report = (report + "\n" + blk["text"]).strip()
+                        elif blk.get("type") == "tool_use" and blk.get("name") == "SubagentHandback":
+                            msg = (blk.get("input") or {}).get("message")
+                            if isinstance(msg, str) and msg.strip():
+                                report = msg
     except Exception:
         pass
-    return prompt, model, tokens
+    return prompt, model, tokens, report
 
 
 def sub_transcript(d):
@@ -145,14 +184,14 @@ def events(d):
                             background=bool(ti.get("run_in_background"))))
         return out
     if ev == "SubagentStart":
-        p, model, _ = transcript(sub_transcript(d))
+        p, model, _, _ = transcript(sub_transcript(d))
         return [dict(base, ev="start", agent=aid, type=d.get("agent_type", ""), model=model,
                      prompt=clip(p), cards=sorted(set(CARD.findall(p))))]
     if ev == "SubagentStop":
-        p, model, tokens = transcript(sub_transcript(d))
+        p, model, tokens, rep = transcript(sub_transcript(d))
         return [dict(base, ev="stop", agent=aid, type=d.get("agent_type", ""), model=model,
                      prompt=clip(p), cards=sorted(set(CARD.findall(p))), tokens=tokens,
-                     report=clip(d.get("last_assistant_message", "")))]
+                     report=clip(rep or d.get("last_assistant_message", "")))]
     return []
 
 
