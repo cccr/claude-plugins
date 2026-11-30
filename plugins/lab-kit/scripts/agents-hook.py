@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""lab-kit agents hook: append one JSON line per agent event to <project>/.cache/agents.jsonl.
+
+Events (Claude Code hooks): SessionStart, UserPromptSubmit and Stop (the Lead's turns and what
+woke it), PreToolUse (every tool call, with agent_id when a subagent made it; the Agent tool call
+also logs a "spawn" row with the prompt), SubagentStart and SubagentStop (agent id, type, the
+transcript for model and tokens, last_assistant_message for the report).
+
+Never blocks: always exit 0, prints nothing. Never logs file contents or command bodies: a tool
+call is summarised by its description, a path, a pattern or a host (see summary()). Prompts and
+reports are logged in full up to a cap, with secret-looking values masked.
+Project root: $CLAUDE_PROJECT_DIR, else the git top level of the cwd; without ledger/cards it
+does nothing. The log rotates to agents.jsonl.1 past $LAB_KIT_AGENTS_MAX_BYTES (default 5 MB).
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+CAP = 20000
+SECRET = re.compile(
+    r"(?i)((?:api[_-]?key|token|secret|passw(?:or)?d|authorization|bearer)\S{0,3}\s*[=:]?\s*)[^\s\"',;]{6,}")
+CARD = re.compile(r"\bE-\d{4}\b")
+
+
+def mask(s):
+    return SECRET.sub(lambda m: m.group(1) + "***", s)
+
+
+def clip(s, n=CAP):
+    s = mask(str(s or ""))
+    return s if len(s) <= n else s[:n] + "...[cut]"
+
+
+def summary(tool, ti):
+    """A short, content-free description of a tool call."""
+    ti = ti if isinstance(ti, dict) else {}
+    if ti.get("description"):
+        return clip(ti["description"], 160)
+    if ti.get("file_path") or ti.get("notebook_path"):
+        return clip(ti.get("file_path") or ti.get("notebook_path"), 200)
+    if tool == "Bash":
+        parts = str(ti.get("command", "")).split()
+        return clip(parts[0], 60) if parts else ""
+    if tool in ("Grep", "Glob"):
+        return clip(ti.get("pattern", ""), 100)
+    if tool == "WebFetch":
+        m = re.match(r"\w+://([^/\s]+)", str(ti.get("url", "")))
+        return m.group(1) if m else ""
+    if tool == "WebSearch":
+        return clip(ti.get("query", ""), 100)
+    return ""
+
+
+def root_of(d):
+    r = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not r:
+        try:
+            r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=d or None, capture_output=True,
+                               text=True, timeout=3).stdout.strip()
+        except Exception:
+            r = ""
+    return r if r and os.path.isdir(os.path.join(r, "ledger", "cards")) else ""
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def transcript(path):
+    """(first user prompt, model, tokens) of a subagent transcript; fields only, no tool output."""
+    prompt, model, tokens = "", "", 0
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                m = o.get("message") or {}
+                if o.get("type") == "user" and not prompt:
+                    prompt = text_of(m.get("content"))
+                elif o.get("type") == "assistant":
+                    model = model or m.get("model", "")
+                    u = m.get("usage") or {}
+                    tokens += int(u.get("input_tokens") or 0) + int(u.get("output_tokens") or 0)
+    except Exception:
+        pass
+    return prompt, model, tokens
+
+
+def sub_transcript(d):
+    if d.get("agent_transcript_path"):
+        return d["agent_transcript_path"]
+    tp, sid, aid = d.get("transcript_path"), d.get("session_id"), d.get("agent_id")
+    if tp and sid and aid:
+        return os.path.join(os.path.dirname(os.path.expanduser(tp)), sid, "subagents", "agent-%s.jsonl" % aid)
+    return ""
+
+
+def events(d):
+    ev, aid = d.get("hook_event_name", ""), d.get("agent_id") or ""
+    base = {"session": d.get("session_id", "")}
+    if ev == "SessionStart":
+        return [dict(base, ev="session", agent="lead", source=d.get("source", ""), model=d.get("model", ""))]
+    if ev == "UserPromptSubmit":
+        p = d.get("prompt", "")
+        if p.lstrip().startswith("<task-notification"):
+            m = re.search(r"<summary>(.*?)</summary>", p, re.S)
+            return [dict(base, ev="signal", agent="lead", kind="task-notification",
+                         text=clip(m.group(1) if m else p, 400), cards=sorted(set(CARD.findall(p))))]
+        return [dict(base, ev="prompt", agent="lead", text=clip(p), cards=sorted(set(CARD.findall(p))))]
+    if ev == "Stop":
+        return [dict(base, ev="turn_end", agent="lead", text=clip(d.get("last_assistant_message", "")))]
+    if ev == "PreToolUse":
+        tool, ti = d.get("tool_name", ""), d.get("tool_input") or {}
+        out = [dict(base, ev="tool", agent=aid or "lead", tool=tool, summary=summary(tool, ti))]
+        if tool in ("Agent", "Task") and isinstance(ti, dict):
+            p = str(ti.get("prompt", ""))
+            out.append(dict(base, ev="spawn", agent="lead", type=ti.get("subagent_type", ""),
+                            model=ti.get("model", ""), description=clip(ti.get("description", ""), 200),
+                            prompt=clip(p), cards=sorted(set(CARD.findall(p))),
+                            background=bool(ti.get("run_in_background"))))
+        return out
+    if ev == "SubagentStart":
+        p, model, _ = transcript(sub_transcript(d))
+        return [dict(base, ev="start", agent=aid, type=d.get("agent_type", ""), model=model,
+                     prompt=clip(p), cards=sorted(set(CARD.findall(p))))]
+    if ev == "SubagentStop":
+        p, model, tokens = transcript(sub_transcript(d))
+        return [dict(base, ev="stop", agent=aid, type=d.get("agent_type", ""), model=model,
+                     prompt=clip(p), cards=sorted(set(CARD.findall(p))), tokens=tokens,
+                     report=clip(d.get("last_assistant_message", "")))]
+    return []
+
+
+def append(root, rows):
+    path = os.path.join(root, ".cache", "agents.jsonl")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        if os.path.getsize(path) > int(os.environ.get("LAB_KIT_AGENTS_MAX_BYTES", 5 << 20)):
+            os.replace(path, path + ".1")
+    except OSError:
+        pass
+    now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    with open(path, "a", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(dict(t=now, **r), ensure_ascii=False) + "\n")
+
+
+def main():
+    d = json.load(sys.stdin)
+    root = root_of(d.get("cwd"))
+    if root:
+        append(root, events(d))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BaseException:
+        pass
+    sys.exit(0)

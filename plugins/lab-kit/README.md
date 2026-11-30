@@ -46,6 +46,16 @@ A project that already has `.claude/agents/<role>.md` keeps working: plugin agen
 the project's own wins only under its own name. Switch the Lead brief to the `lab-kit:` names, then
 delete the local agent files.
 
+## Agents log
+
+`scripts/agents-hook.py` appends one JSON line per agent event to `<project>/.cache/agents.jsonl`
+(only in a project with `ledger/cards`; rotates to `.1` past 5 MB; hooks never block, exit 0). Hooks used:
+SessionStart, UserPromptSubmit (the Lead's prompts; a `<task-notification` prompt is logged as a
+`signal`, what woke the Lead), Stop (`turn_end`), PreToolUse (`tool` with agent_id for subagents; the
+Agent tool call also logs a `spawn` with the prompt), SubagentStart (`start`), SubagentStop (`stop`:
+`last_assistant_message` as report, and `agent_transcript_path` read for model and tokens). A tool call
+is summarised by description, path, pattern or host, never contents; secret-looking values are masked.
+
 ## Install
 
     /plugin marketplace add cccr/claude-plugins

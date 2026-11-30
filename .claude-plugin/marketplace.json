@@ -35,7 +35,7 @@
       "name": "lab-kit",
       "source": "./plugins/lab-kit",
       "description": "Research-ledger toolkit: ledger state in every turn, and six role agents with generic briefs.",
-      "version": "0.2.0"
+      "version": "0.3.0"
     }
   ]
 }
