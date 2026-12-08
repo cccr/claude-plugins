@@ -23,13 +23,13 @@
       "name": "harvest",
       "source": "./plugins/harvest",
       "description": "Harvest lessons, decisions and results from each session into a private inbox.",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     {
       "name": "inbox-triage",
       "source": "./plugins/inbox-triage",
       "description": "Report the harvested inbox at session start and sort it with the user.",
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ]
 }
