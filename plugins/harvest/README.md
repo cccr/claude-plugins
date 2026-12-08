@@ -22,7 +22,8 @@ Without this file, or without `project` in it, the hooks do nothing.
   "kinds": {"lesson": "a gotcha, ...", "decision": "a choice made, ...", "result": "a bench number ..."},
   "tags": {"any": "any Dipstick, whatever the chip", "idf": "any ESP-IDF chip"},
   "keep_result_prefixes": ["logcut:"],
-  "model": "sonnet"
+  "model": "sonnet",
+  "entry": "One or two plain sentences. **Why:** one line."
 }
 ```
 
@@ -30,11 +31,12 @@ Without this file, or without `project` in it, the hooks do nothing.
 |---|---|---|
 | `project` | required | One line naming and describing the project; it goes into the prompt |
 | `dir` | `behind_the_scenes` | Folder for the inbox and the harvest's own files, relative to the project. Keep it git-ignored |
-| `known` | `[]` | Globs of files whose `### ` headings and `\| N \| title \|` table rows are already-known entries; the model skips those |
+| `known` | `[]` | Globs of files whose entries are already known; the model skips those. Read: `### ` headings, `\| N \| title \|` table rows, and top-level `- ` bullets outside a `### ` entry (bold lead or first sentence; for a `- [kind][tag]` inbox line, its **Proposed** part or the text before **Why**). So the inbox itself can be listed, to skip what is already waiting |
 | `kinds` | lesson, decision, result | `KIND: what it means`. Lines with another kind are dropped |
 | `tags` | `{"any": ...}` | `TAG: how far it carries`. Lines with another tag are dropped |
 | `keep_result_prefixes` | `[]` | Tool results starting with one of these keep their header (up to a line of 40 dashes, at most 30 lines); other successful results are dropped |
 | `model` | `sonnet` | Model for the headless run |
+| `entry` | `One or two plain sentences. **Why:** one line.` | The shape of an entry after `- [KIND][TAG] `, put into the prompt as is. It must stay on one line: only lines starting `- [KIND][TAG] ` are kept. Describe here any labels the project wants (for example `**Now:** ... **Problem:** ... **Example:** ... **Proposed:** ... **Why:** ...`) and keep `kinds` consistent with it |
 | `destinations` | none | Not read here; `inbox-triage` uses it |
 
 ## What it writes, in `<dir>`

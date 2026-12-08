@@ -1,9 +1,10 @@
 You read the cut-down transcript of one Claude Code session on {{PROJECT}}. Extract what a
 later session should not have to learn again.
 
-Return only Markdown list items, one per line, nothing before or after them, in this form:
+Return only Markdown list items, nothing before or after them. Each item is one single line,
+however long, in this form:
 
-- [KIND][TAG] One or two plain sentences. **Why:** one line.
+- [KIND][TAG] {{ENTRY}}
 
 KIND is one of:
 {{KINDS}}
@@ -13,6 +14,8 @@ TAG says how far it carries:
 
 Rules:
 - Only what this transcript shows happened or was decided. No advice, no guesses.
+- When the transcript shows which card, ticket or issue an item came from (an id such as
+  K-0218 or #42), name that id in the item.
 - Skip anything already in the known entries below, even if worded differently.
 - Never write shell commands typed on a device, passwords, keys, tokens, SSIDs with
   passphrases, or anything the session marked private.

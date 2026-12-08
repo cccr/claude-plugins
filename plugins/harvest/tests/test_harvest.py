@@ -120,6 +120,28 @@ class HarvestTest(unittest.TestCase):
         self.run_harvest()
         self.assertEqual(open(os.path.join(self.tmp.name, "args.txt")).read().split()[-1], "haiku")
 
+    def prompt(self):
+        return open(os.path.join(self.tmp.name, "prompt.txt")).read()
+
+    def test_default_entry_line_without_entry_key(self):
+        self.run_harvest()
+        prompt = self.prompt()
+        self.assertIn("- [KIND][TAG] One or two plain sentences. **Why:** one line.\n", prompt)
+        self.assertIn("name that id in the item", prompt)
+
+    def test_entry_key_replaces_the_entry_line(self):
+        entry = ("**Now:** today. **Problem:** what went wrong. **Example:** K-NNNN: what happened. "
+                 "**Proposed:** the knowledge text. **Why:** one line.")
+        self.write_config(entry=entry)
+        with open(os.path.join(self.tmp.name, "reply"), "w") as f:
+            f.write("- [lesson][any] **Now:** a. **Problem:** b. **Example:** K-0218: c. "
+                    "**Proposed:** d. **Why:** e.\n")
+        self.assertEqual(self.run_harvest(), 0)
+        prompt = self.prompt()
+        self.assertIn("- [KIND][TAG] " + entry + "\n", prompt)
+        self.assertNotIn("One or two plain sentences", prompt)
+        self.assertIn("**Example:** K-0218: c.", self.inbox())
+
     def test_no_config_does_nothing(self):
         os.remove(os.path.join(self.root, ".claude", "harvest.json"))
         self.assertEqual(self.run_harvest(), 0)
@@ -179,6 +201,52 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(self.run_harvest(), 0)
         self.assertIn("DWC2", self.inbox())
         self.assertFalse(os.path.exists(lock))
+
+
+class KnownEntriesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, text):
+        with open(os.path.join(self.root, name), "w") as f:
+            f.write(text)
+
+    def test_bullet_list_lessons_file(self):
+        self.write("lessons.md", "# Lessons\n\n## any\n\n"
+                   "- **Process patterns match their own command line.** -> guard. `pkill -f`\n"
+                   "  kills the caller. **Why:** lost a run.\n"
+                   "- A hook that matched a tag exactly missed real tags, which carry\n"
+                   "  attributes. It also fired twice. **Why:** x.\n"
+                   "  - a nested bullet stays part of its parent\n"
+                   "\n## customer\n\n- " + "long " * 80 + "\n")
+        got = harvest.known_entries(self.root, ["*.md"]).splitlines()
+        self.assertEqual(got[0], "- Process patterns match their own command line.")
+        self.assertEqual(got[1], "- A hook that matched a tag exactly missed real tags, which carry attributes.")
+        self.assertEqual(len(got), 3)
+        self.assertTrue(got[2].endswith("..."))
+        self.assertLessEqual(len(got[2]), harvest.SNIPPET + 2)
+
+    def test_inbox_file(self):
+        self.write("inbox.md", "# Inbox\n\n## 2026-12-05 09:49, session 62e58527\n\n"
+                   "- [decision][any] The main session cannot sleep-poll. A hook denies it. **Why:** cost.\n"
+                   "- [lesson][any] **Now:** a. **Problem:** b. **Example:** K-0218: c. "
+                   "**Proposed:** `lab conform` rejects foreign ids. More text. **Why:** e.\n")
+        got = harvest.known_entries(self.root, ["inbox.md"]).splitlines()
+        self.assertEqual(got, ["- decision: The main session cannot sleep-poll.",
+                               "- lesson: `lab conform` rejects foreign ids."])
+
+    def test_bullets_inside_a_heading_entry_are_not_entries(self):
+        self.write("decisions.md", "# Decisions\n\n### D-001 One module\n\n- detail one\n- detail two\n"
+                   "\n## Later\n\n- A real bullet.\n| 7 | **Row** | x |\n")
+        got = harvest.known_entries(self.root, ["decisions.md"]).splitlines()
+        self.assertEqual(got, ["- D-001 One module", "- A real bullet.", "- decision 7: **Row**"])
+
+    def test_no_files(self):
+        self.assertEqual(harvest.known_entries(self.root, ["none/*.md"]), "(none yet)")
 
 
 class HookTest(unittest.TestCase):

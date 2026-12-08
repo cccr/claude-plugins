@@ -45,7 +45,9 @@ DEFAULTS = {
     "tags": {"any": "anywhere in this project"},
     "keep_result_prefixes": [],
     "model": "sonnet",
+    "entry": "One or two plain sentences. **Why:** one line.",
 }
+SNIPPET = 200
 
 
 def load_config(root):
@@ -76,11 +78,40 @@ def render_prompt(config, known, text):
     return (template.replace("{{PROJECT}}", config["project"])
             .replace("{{KINDS}}", listing(config["kinds"]))
             .replace("{{TAGS}}", listing(config["tags"]))
+            .replace("{{ENTRY}}", config["entry"])
             .replace("{{KNOWN}}", known)
             .replace("{{TRANSCRIPT}}", text))
 
 
+def first_sentence(text):
+    """The bold lead of a bullet, else its first sentence, cut to SNIPPET characters."""
+    m = re.match(r"\*\*(.+?)\*\*", text)
+    if m:
+        text = m.group(1)
+    else:
+        text = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    text = text.strip()
+    return text if len(text) <= SNIPPET else text[:SNIPPET - 3].rstrip() + "..."
+
+
+def inbox_text(text):
+    """What an inbox entry proposes: its **Proposed:** part, else the text before **Why:**."""
+    m = re.search(r"\*\*Proposed:\*\*\s*(.*?)(?:\s*\*\*Why:\*\*|$)", text)
+    text = m.group(1) if m else text.split("**Why:**")[0]
+    return first_sentence(text)
+
+
+def bullet_entry(text):
+    m = re.match(r"\[([^\]]+)\]\[[^\]]+\] (.*)", text)
+    if m:
+        return f"- {m.group(1)}: {inbox_text(m.group(2))}"
+    return "- " + first_sentence(text)
+
+
 def known_entries(root, patterns):
+    """Already-known entries from the `known` globs: `### ` headings, `| N | title |` rows, and
+    top-level `- ` bullets outside a `### ` entry (knowledge lists and `- [kind][tag]` inbox
+    lines), each bullet with its indented continuation lines."""
     found = []
     files = []
     for pattern in patterns:
@@ -88,15 +119,29 @@ def known_entries(root, patterns):
     for path in files:
         try:
             with open(path, encoding="utf-8") as f:
-                for line in f:
-                    if line.startswith("### "):
-                        found.append("- " + line[4:].strip())
-                    else:
-                        m = re.match(r"^\| (\d+) \| (.*?) \|", line)
-                        if m:
-                            found.append(f"- decision {m.group(1)}: {m.group(2)}")
+                lines = f.read().splitlines()
         except OSError:
             continue
+        bullet = None
+        in_heading_entry = False
+        for line in lines + [""]:
+            if bullet is not None:
+                if line.strip() and line[:1].isspace():
+                    bullet += " " + line.strip()
+                    continue
+                found.append(bullet_entry(bullet))
+                bullet = None
+            if line.startswith("### "):
+                found.append("- " + line[4:].strip())
+                in_heading_entry = True
+            elif line.startswith("#"):
+                in_heading_entry = False
+            elif line.startswith("- ") and not in_heading_entry:
+                bullet = line[2:].strip()
+            else:
+                m = re.match(r"^\| (\d+) \| (.*?) \|", line)
+                if m:
+                    found.append(f"- decision {m.group(1)}: {m.group(2)}")
     return "\n".join(found) or "(none yet)"
 
 
