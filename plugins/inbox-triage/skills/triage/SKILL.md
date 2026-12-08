@@ -14,7 +14,16 @@ this:
     - [lesson][tab5] One or two sentences. **Why:** one line.
     - [decision][any] ...
 
-Each entry is `- [KIND][TAG] text`. KIND and TAG are the ones the config lists.
+Each entry is `- [KIND][TAG] text`, on one line. KIND and TAG are the ones the config lists.
+When the config has an `entry` key, the text follows that shape instead. A labelled entry looks
+like this (one line in the file):
+
+    - [lesson][any] **Now:** how it stands today. **Problem:** what went wrong or what it cost.
+      **Example:** K-0218: what happened there. **Proposed:** the text for the knowledge file.
+      **Why:** one line.
+
+`Example` names the card, issue or session the entry came from. Old entries without labels are
+still valid: the whole text is the proposal.
 
 ## Where entries go
 
@@ -29,8 +38,11 @@ user once for the mapping and offer to write it into `destinations`.
 2. Say how many entries there are and how many sessions they come from. Ask whether to go through
    all of them or only some tags or kinds.
 3. Go through them in small batches, grouped by destination file. For each entry, propose one of:
+   Show the entry's **Now**, **Problem** and **Example** lines first, when it has them, so the
+   user can judge it; then the proposal:
    - **promote**: the exact text you would add and the file it goes into, rewritten in that
-     file's style, keeping its tag;
+     file's style, keeping its tag. For a labelled entry, start from **Proposed** and **Why**
+     only; Now, Problem and Example stay out of the destination;
    - **merge**: the existing entry it belongs in, and the sentence you would add to it;
    - **drop**: why (already recorded, too vague, a one-off, not true any more).
    Point out duplicates within the inbox, and entries that a later entry contradicts.
@@ -39,7 +51,10 @@ user once for the mapping and offer to write it into `destinations`.
    the inbox.
 5. After each batch, write what was approved. Then delete every promoted, merged or dropped
    entry from the inbox, and delete a `## ` session header once it has no entries left. Never
-   rewrite entries that are still waiting.
+   rewrite entries that are still waiting, with one exception: when the user asks for a one-off
+   backfill that adds the `entry` labels (Now, Problem, Example) to waiting entries, rewrite
+   each one in place on one line, keep its kind, tag and original text (as Proposed), and change
+   nothing else in the inbox.
 6. Keep numbering consistent. Example: if decisions are numbered across several files, find the
    highest number in all of them before adding one.
 7. If the project has a link check or doc test (for example in `make test`), run it after
