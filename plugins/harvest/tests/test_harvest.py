@@ -245,6 +245,18 @@ class KnownEntriesTest(unittest.TestCase):
         got = harvest.known_entries(self.root, ["decisions.md"]).splitlines()
         self.assertEqual(got, ["- D-001 One module", "- A real bullet.", "- decision 7: **Row**"])
 
+    def test_bold_label_lead_is_skipped(self):
+        self.write("notes.md", "## any\n\n- **Note:** The cache sits under the main checkout. More.\n"
+                   "- [lesson][any] **Now:** conform fails foreign ids. **Problem:** b. **Why:** e.\n")
+        got = harvest.known_entries(self.root, ["notes.md"]).splitlines()
+        self.assertEqual(got, ["- The cache sits under the main checkout.",
+                               "- lesson: conform fails foreign ids."])
+
+    def test_level_four_heading_stays_inside_the_entry(self):
+        self.write("decisions.md", "### D-002 Two\n\n#### Details\n\n- detail\n\n# Top\n\n- Kept one.\n")
+        got = harvest.known_entries(self.root, ["decisions.md"]).splitlines()
+        self.assertEqual(got, ["- D-002 Two", "- Kept one."])
+
     def test_no_files(self):
         self.assertEqual(harvest.known_entries(self.root, ["none/*.md"]), "(none yet)")
 

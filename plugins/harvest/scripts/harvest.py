@@ -84,8 +84,12 @@ def render_prompt(config, known, text):
 
 
 def first_sentence(text):
-    """The bold lead of a bullet, else its first sentence, cut to SNIPPET characters."""
-    m = re.match(r"\*\*(.+?)\*\*", text)
+    """The bold lead of a bullet, else its first sentence, cut to SNIPPET characters. A bold
+    lead ending in ':' is a label (**Now:**, **Note:**), not a lead: it is skipped."""
+    m = re.match(r"\*\*(.+?)\*\*\s*", text)
+    if m and m.group(1).endswith(":"):
+        text = text[m.end():]
+        m = None
     if m:
         text = m.group(1)
     else:
@@ -134,7 +138,7 @@ def known_entries(root, patterns):
             if line.startswith("### "):
                 found.append("- " + line[4:].strip())
                 in_heading_entry = True
-            elif line.startswith("#"):
+            elif re.match(r"#{1,2} ", line):
                 in_heading_entry = False
             elif line.startswith("- ") and not in_heading_entry:
                 bullet = line[2:].strip()
