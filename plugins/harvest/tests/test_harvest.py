@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import harvest  # noqa: E402
@@ -119,6 +120,21 @@ class HarvestTest(unittest.TestCase):
         self.write_config(model="haiku")
         self.run_harvest()
         self.assertEqual(open(os.path.join(self.tmp.name, "args.txt")).read().split()[-1], "haiku")
+
+    def test_session_and_date_placeholders_in_entry_and_prompt(self):
+        self.write_config(entry="**Example:** <card id, else session {{SESSION}} of {{DATE}}>")
+        self.run_harvest()
+        prompt = self.prompt()
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.assertIn(f"**Example:** <card id, else session 81dd9cb6 of {today}>", prompt)
+        self.assertIn(f"session 81dd9cb6 on {today}", prompt)
+        self.assertNotIn("{{SESSION}}", prompt)
+        self.assertNotIn("{{DATE}}", prompt)
+
+    def test_render_prompt_fixed_date_and_short_session(self):
+        config = dict(harvest.DEFAULTS, project="p", entry="{{SESSION}}/{{DATE}}")
+        out = harvest.render_prompt(config, "(none yet)", "T", "abcdef0123456789", "2026-01-02")
+        self.assertIn("- [KIND][TAG] abcdef01/2026-01-02\n", out)
 
     def prompt(self):
         return open(os.path.join(self.tmp.name, "prompt.txt")).read()
@@ -251,6 +267,11 @@ class KnownEntriesTest(unittest.TestCase):
         got = harvest.known_entries(self.root, ["notes.md"]).splitlines()
         self.assertEqual(got, ["- The cache sits under the main checkout.",
                                "- lesson: conform fails foreign ids."])
+
+    def test_bold_label_with_colon_outside_is_skipped(self):
+        self.write("notes.md", "## any\n\n- **Note**: The cache sits under the main checkout. More.\n")
+        got = harvest.known_entries(self.root, ["notes.md"]).splitlines()
+        self.assertEqual(got, ["- The cache sits under the main checkout."])
 
     def test_level_four_heading_stays_inside_the_entry(self):
         self.write("decisions.md", "### D-002 Two\n\n#### Details\n\n- detail\n\n# Top\n\n- Kept one.\n")

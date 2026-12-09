@@ -72,22 +72,27 @@ def listing(d):
     return "\n".join(f"- {k}: {v}" for k, v in d.items())
 
 
-def render_prompt(config, known, text):
+def render_prompt(config, known, text, session_id="", date=None):
+    """The prompt with its placeholders filled. {{SESSION}} (first 8 characters of the session id)
+    and {{DATE}} (YYYY-MM-DD, the day of the harvest) work in prompt.md and in the `entry` text."""
     with open(os.path.join(HERE, "prompt.md"), encoding="utf-8") as f:
         template = f.read()
+    date = date or f"{datetime.now():%Y-%m-%d}"
     return (template.replace("{{PROJECT}}", config["project"])
             .replace("{{KINDS}}", listing(config["kinds"]))
             .replace("{{TAGS}}", listing(config["tags"]))
             .replace("{{ENTRY}}", config["entry"])
+            .replace("{{SESSION}}", session_id[:8])
+            .replace("{{DATE}}", date)
             .replace("{{KNOWN}}", known)
             .replace("{{TRANSCRIPT}}", text))
 
 
 def first_sentence(text):
     """The bold lead of a bullet, else its first sentence, cut to SNIPPET characters. A bold
-    lead ending in ':' is a label (**Now:**, **Note:**), not a lead: it is skipped."""
-    m = re.match(r"\*\*(.+?)\*\*\s*", text)
-    if m and m.group(1).endswith(":"):
+    lead ending in ':' is a label (**Now:**, **Note:**, also **Note**:), not a lead: it is skipped."""
+    m = re.match(r"\*\*(.+?)\*\*(:?)\s*", text)
+    if m and (m.group(2) or m.group(1).endswith(":")):
         text = text[m.end():]
         m = None
     if m:
@@ -218,7 +223,8 @@ def harvest_one(session_id, transcript, bts, claude, root):
         if len(text) < MIN_CHARS:
             save()
             return 0
-        prompt = render_prompt(config, known_entries(root, config["known"]), text)
+        prompt = render_prompt(config, known_entries(root, config["known"]), text,
+                               session_id)
         env = dict(os.environ, HARVEST_CHILD="1")
         r = subprocess.run([claude] + MODEL_ARGS + ["--model", config["model"]], input=prompt, capture_output=True, text=True,
                            timeout=TIMEOUT, env=env, cwd=tempfile.gettempdir())

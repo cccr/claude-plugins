@@ -36,7 +36,7 @@ Without this file, or without `project` in it, the hooks do nothing.
 | `tags` | `{"any": ...}` | `TAG: how far it carries`. Lines with another tag are dropped |
 | `keep_result_prefixes` | `[]` | Tool results starting with one of these keep their header (up to a line of 40 dashes, at most 30 lines); other successful results are dropped |
 | `model` | `sonnet` | Model for the headless run |
-| `entry` | `One or two plain sentences. **Why:** one line.` | The shape of an entry after `- [KIND][TAG] `, put into the prompt as is. It must stay on one line: only lines starting `- [KIND][TAG] ` are kept. Describe here any labels the project wants (for example `**Now:** ... **Problem:** ... **Example:** ... **Proposed:** ... **Why:** ...`) and keep `kinds` consistent with it |
+| `entry` | `One or two plain sentences. **Why:** one line.` | The shape of an entry after `- [KIND][TAG] `, put into the prompt as is. It must stay on one line: only lines starting `- [KIND][TAG] ` are kept. Describe here any labels the project wants (for example `**Now:** ... **Problem:** ... **Example:** ... **Proposed:** ... **Why:** ...`) and keep `kinds` consistent with it. `{{SESSION}}` (first 8 characters of the session id) and `{{DATE}}` (YYYY-MM-DD) are filled in here and in the prompt, so an entry can name its source, e.g. `**Example:** <card id, else session {{SESSION}} of {{DATE}}>` |
 | `destinations` | none | Not read here; `inbox-triage` uses it |
 
 ## What it writes, in `<dir>`

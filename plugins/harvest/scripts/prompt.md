@@ -15,7 +15,8 @@ TAG says how far it carries:
 Rules:
 - Only what this transcript shows happened or was decided. No advice, no guesses.
 - When the transcript shows which card, ticket or issue an item came from (an id such as
-  K-0218 or #42), name that id in the item.
+  K-0218 or #42), name that id in the item. When it shows none, the source of this item is
+  session {{SESSION}} on {{DATE}}; the entry format may ask for it.
 - Skip anything already in the known entries below, even if worded differently.
 - Never write shell commands typed on a device, passwords, keys, tokens, SSIDs with
   passphrases, or anything the session marked private.

@@ -23,7 +23,7 @@
       "name": "harvest",
       "source": "./plugins/harvest",
       "description": "Harvest lessons, decisions and results from each session into a private inbox.",
-      "version": "0.2.0"
+      "version": "0.3.0"
     },
     {
       "name": "inbox-triage",
